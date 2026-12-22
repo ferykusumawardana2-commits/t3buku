@@ -1,0 +1,191 @@
+{
+  "info": {
+    "name": "T3 - Katalog Buku & Sinkronisasi Open Library",
+    "description": "Pengujian REST API lokal (books, sync-logs, reports) dan endpoint eksternal Open Library. Set variabel base_url sesuai server (default http://localhost:8000).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000" },
+    { "key": "book_id", "value": "" },
+    { "key": "sync_log_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Open Library (eksternal)",
+      "item": [
+        {
+          "name": "GET search.json?q=laravel",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "https://openlibrary.org/search.json?q=laravel&fields=key,title,author_name,first_publish_year&limit=5",
+              "protocol": "https", "host": ["openlibrary", "org"], "path": ["search.json"],
+              "query": [
+                { "key": "q", "value": "laravel" },
+                { "key": "fields", "value": "key,title,author_name,first_publish_year" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.test('Ada docs[]', () => pm.expect(j.docs).to.be.an('array'));",
+            "pm.test('Doc punya key /works/...', () => pm.expect(j.docs[0].key).to.match(/^\\/works\\/OL\\d+W$/));"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "1. Books CRUD",
+      "item": [
+        {
+          "name": "POST /api/books (create)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Buku Uji Postman\",\n  \"author_name\": \"Penguji\",\n  \"first_publish_year\": 2025\n}" },
+            "url": { "raw": "{{base_url}}/api/books", "host": ["{{base_url}}"], "path": ["api", "books"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+            "const j = pm.response.json();",
+            "pm.collectionVariables.set('book_id', j.data.id);",
+            "pm.test('synced_at terisi', () => pm.expect(j.data.synced_at).to.be.a('string'));"
+          ] } }]
+        },
+        {
+          "name": "POST /api/books (validasi gagal)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"external_id\": \"bukan-format\",\n  \"first_publish_year\": 99999\n}" },
+            "url": { "raw": "{{base_url}}/api/books", "host": ["{{base_url}}"], "path": ["api", "books"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 422', () => pm.response.to.have.status(422));",
+            "pm.test('Error title & external_id', () => { const e = pm.response.json().errors; pm.expect(e).to.have.property('title'); pm.expect(e).to.have.property('external_id'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /api/books (list + filter)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/books?q=laravel&source=external&per_page=10", "host": ["{{base_url}}"], "path": ["api", "books"],
+              "query": [{ "key": "q", "value": "laravel" }, { "key": "source", "value": "external" }, { "key": "per_page", "value": "10" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Ada meta pagination', () => pm.expect(pm.response.json()).to.have.property('meta'));"
+          ] } }]
+        },
+        {
+          "name": "GET /api/books/{id}",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/books/{{book_id}}", "host": ["{{base_url}}"], "path": ["api", "books", "{{book_id}}"] } },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "PATCH /api/books/{id}",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Buku Uji Postman (diubah)\"\n}" },
+            "url": { "raw": "{{base_url}}/api/books/{{book_id}}", "host": ["{{base_url}}"], "path": ["api", "books", "{{book_id}}"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Judul berubah', () => pm.expect(pm.response.json().data.title).to.include('diubah'));"
+          ] } }]
+        },
+        {
+          "name": "DELETE /api/books/{id}",
+          "request": { "method": "DELETE", "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/books/{{book_id}}", "host": ["{{base_url}}"], "path": ["api", "books", "{{book_id}}"] } },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 204', () => pm.response.to.have.status(204));"] } }]
+        },
+        {
+          "name": "GET /api/books/{id} setelah dihapus (404)",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/books/{{book_id}}", "host": ["{{base_url}}"], "path": ["api", "books", "{{book_id}}"] } },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 404', () => pm.response.to.have.status(404));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "2. Sinkronisasi",
+      "item": [
+        {
+          "name": "POST /api/sync-logs (jalankan sinkronisasi)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"q\": \"laravel\",\n  \"limit\": 20\n}" },
+            "url": { "raw": "{{base_url}}/api/sync-logs", "host": ["{{base_url}}"], "path": ["api", "sync-logs"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "const d = pm.response.json().data;",
+            "pm.collectionVariables.set('sync_log_id', d.id);",
+            "pm.test('status success', () => pm.expect(d.status).to.eql('success'));",
+            "pm.test('fetched = inserted + updated + skipped', () => pm.expect(d.total_fetched).to.eql(d.total_inserted + d.total_updated + d.total_skipped));"
+          ] } }]
+        },
+        {
+          "name": "POST /api/sync-logs (ulang, cek tanpa duplikasi)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"q\": \"laravel\",\n  \"limit\": 20\n}" },
+            "url": { "raw": "{{base_url}}/api/sync-logs", "host": ["{{base_url}}"], "path": ["api", "sync-logs"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "pm.test('Tidak ada data baru (tanpa duplikasi)', () => pm.expect(pm.response.json().data.total_inserted).to.eql(0));"
+          ] } }]
+        },
+        {
+          "name": "POST /api/sync-logs (validasi gagal)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"q\": \"a\",\n  \"limit\": 500\n}" },
+            "url": { "raw": "{{base_url}}/api/sync-logs", "host": ["{{base_url}}"], "path": ["api", "sync-logs"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 422', () => pm.response.to.have.status(422));"] } }]
+        },
+        {
+          "name": "GET /api/sync-logs",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/sync-logs", "host": ["{{base_url}}"], "path": ["api", "sync-logs"] } },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "GET /api/sync-logs/{id} (dengan books)",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/sync-logs/{{sync_log_id}}", "host": ["{{base_url}}"], "path": ["api", "sync-logs", "{{sync_log_id}}"] } },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Relasi books dimuat', () => pm.expect(pm.response.json().data.books).to.be.an('array'));"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "3. Laporan",
+      "item": [
+        {
+          "name": "GET /api/reports/summary",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/reports/summary", "host": ["{{base_url}}"], "path": ["api", "reports", "summary"] } },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Tidak ada duplikat external_id', () => pm.expect(pm.response.json().data.books.duplicate_external_ids).to.eql(0));"
+          ] } }]
+        }
+      ]
+    }
+  ]
+}
